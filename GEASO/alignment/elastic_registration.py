@@ -423,16 +423,15 @@ class ElasticRegistration:
     def update_non_rigid(self):
         term = torch.einsum("ij,i->ij", self.GXU, self.K_NA)
         SigmaInv = (self.sigma2 * self.lambda_VF * self.GUU + torch.matmul(self.GXU.T, term))
+        coords_target = self.coords_target[self.batch_idx] if self.SVI_mode else self.coords_target
+        PXB_term = torch.matmul(self.P, coords_target) - torch.einsum(
+            "ij,i->ij", self.source_transformed_temp, self.K_NA)
 
         if self.SVI_mode:
-            coords_target_batch = self.coords_target[self.batch_idx]
-            PXB_term = torch.matmul(self.P, coords_target_batch) - torch.einsum("ij,i->ij",
-                                                                                self.source_transformed_temp, self.K_NA)
             # exponential moving average
             self.SigmaInv = (self.step_size * SigmaInv + (1 - self.step_size) * self.SigmaInv)
             self.PXB_term = (self.step_size * PXB_term + (1 - self.step_size) * self.PXB_term)
         else:
-            PXB_term = torch.matmul(self.P, self.coords_target) - term.matmul(self.source_transformed_temp)
             self.SigmaInv = SigmaInv
             self.PXB_term = PXB_term
 
