@@ -452,19 +452,23 @@ class ElasticRegistration:
             torch.matmul(self.K_NB.unsqueeze(0), self.coords_target[self.batch_idx])
             if self.SVI_mode else torch.matmul(self.K_NB.unsqueeze(0), self.coords_target))
 
+        # Current correspondence moments use current mass. The moving-average
+        # Sp remains only in the existing nearest-neighbor penalty strength.
+        current_mass = torch.sum(self.K_NA)
         # solve rotation using SVD formula
         init_coef = self.sigma2 * self.nn_init_weight * self.Sp / torch.sum(self.inlier_P)
         # PXB, PXA, denom all get an nn_init term
         PXB = PXB + init_coef * torch.matmul(self.inlier_P.T, self.inlier_target)
         PXA = PXA + init_coef * torch.matmul(self.inlier_P.T, self.inlier_source)
-        denom = self.Sp + init_coef * torch.sum(self.inlier_P)
+        denom = current_mass + init_coef * torch.sum(self.inlier_P)
 
         mu_XB = PXB / denom
         mu_XA = PXA / denom
-        mu_Vn = PVA / self.Sp
 
         source_hat = self.coords_source - mu_XA
-        VnA_hat = self.displacement_source - mu_Vn
+        # Coordinates are centered over data and anchors together. Anchors have
+        # zero deformation, so a data-only deformation mean must not be removed.
+        VnA_hat = self.displacement_source
         XB_hat = (self.coords_target[self.batch_idx] - mu_XB) if self.SVI_mode else (self.coords_target - mu_XB)
 
         inlier_source_hat = self.inlier_source - mu_XA
@@ -485,9 +489,7 @@ class ElasticRegistration:
 
         # 9) Solve for translation: t = (PXB - PVA - PXA Rᵀ) / denom
         t_numer = PXB - PVA - torch.matmul(PXA, self.rotation.T)
-        t_numer += init_coef * torch.matmul(self.inlier_P.T,
-                                            self.inlier_target - torch.matmul(self.inlier_source, self.rotation.T))
-        t_deno = self.Sp + init_coef * torch.sum(self.inlier_P)
+        t_deno = current_mass + init_coef * torch.sum(self.inlier_P)
         t_new = t_numer / t_deno
 
         if self.SVI_mode and self.step_size < 1.0:
@@ -516,11 +518,13 @@ class ElasticRegistration:
             self.sigma2 = torch.maximum(self.sigma2, min_val2)
 
     def get_optimal_R(self):
-        mu_XnA = torch.matmul(self.K_NA, self.coords_source) / self.Sp
+        # P and both marginals describe the current batch, not the Sp average.
+        current_mass = torch.sum(self.K_NA)
+        mu_XnA = torch.matmul(self.K_NA, self.coords_source) / current_mass
         if self.SVI_mode:
-            mu_XnB = torch.matmul(self.K_NB, self.coords_target[self.batch_idx]) / self.Sp
+            mu_XnB = torch.matmul(self.K_NB, self.coords_target[self.batch_idx]) / current_mass
         else:
-            mu_XnB = torch.matmul(self.K_NB, self.coords_target) / self.Sp
+            mu_XnB = torch.matmul(self.K_NB, self.coords_target) / current_mass
 
         # 2) Center the coordinates
         XnABar = self.coords_source - mu_XnA
