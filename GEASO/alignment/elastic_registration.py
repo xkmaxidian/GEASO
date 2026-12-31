@@ -483,12 +483,9 @@ class ElasticRegistration:
         else:
             self.rotation = R_new
 
-        # 9) Solve for translation: t = (PXB - PVA - PXA Rᵀ) / denom
+        # PXB, PXA and denom already include the weighted inliers.
         t_numer = PXB - PVA - torch.matmul(PXA, self.rotation.T)
-        t_numer += init_coef * torch.matmul(self.inlier_P.T,
-                                            self.inlier_target - torch.matmul(self.inlier_source, self.rotation.T))
-        t_deno = self.Sp + init_coef * torch.sum(self.inlier_P)
-        t_new = t_numer / t_deno
+        t_new = t_numer / denom
 
         if self.SVI_mode and self.step_size < 1.0:
             self.t = self.step_size * t_new + (1 - self.step_size) * self.t
